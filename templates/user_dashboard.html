@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block title %}User Dashboard - Vehicle Parking App{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2><i class="fas fa-user"></i> Welcome, {{ session.username }}!</h2>
+</div>
+
+{% if current_reservation %}
+<div class="alert alert-info">
+    <h5><i class="fas fa-car"></i> Current Parking</h5>
+    <p><strong>Location:</strong> {{ current_reservation.prime_location_name }}</p>
+    <p><strong>Spot Number:</strong> #{{ current_reservation.spot_number }}</p>
+    <p><strong>Parked Since:</strong> {{ current_reservation.parking_timestamp.strftime('%Y-%m-%d %H:%M') if current_reservation.parking_timestamp else 'N/A' }}</p>
+    <a href="{{ url_for('release_parking') }}" class="btn btn-warning">
+        <i class="fas fa-sign-out-alt"></i> Release Parking
+    </a>
+</div>
+{% else %}
+<div class="alert alert-success">
+    <h5><i class="fas fa-check-circle"></i> No Active Parking</h5>
+    <p>You don't have any active parking reservations.</p>
+    <a href="{{ url_for('book_parking') }}" class="btn btn-primary">
+        <i class="fas fa-plus"></i> Book Parking
+    </a>
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header">
+        <h5><i class="fas fa-history"></i> Parking History</h5>
+    </div>
+    <div class="card-body">
+        {% if history %}
+            <div class="table-responsive">
+                <table class="table table-striped">
+                    <thead>
+                        <tr>
+                            <th>Location</th>
+                            <th>Spot</th>
+                            <th>Parked</th>
+                            <th>Left</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for record in history %}
+                        <tr>
+                            <td>{{ record.prime_location_name }}</td>
+                            <td>#{{ record.spot_number }}</td>
+                            <td>{{ record.parking_timestamp.strftime('%Y-%m-%d %H:%M') if record.parking_timestamp else 'N/A' }}</td>
+                            <td>
+                                {% if record.leaving_timestamp %}
+                                    {{ record.leaving_timestamp.strftime('%Y-%m-%d %H:%M') }}
+                                {% else %}
+                                    <span class="badge bg-primary">Active</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if record.leaving_timestamp %}
+                                    <span class="badge bg-success">Completed</span>
+                                {% else %}
+                                    <span class="badge bg-primary">Active</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="text-center">
+                <i class="fas fa-history fa-3x text-muted mb-3"></i>
+                <h4>No parking history</h4>
+                <p class="text-muted">Your parking history will appear here.</p>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

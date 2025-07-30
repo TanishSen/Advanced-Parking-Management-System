@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}Advanced Parking Management System - Welcome{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-10">
+        <div class="text-center mb-5">
+            <h1 class="display-4"><i class="fas fa-car text-primary"></i> Advanced Parking Management System</h1>
+            <p class="lead">Intelligent parking facility management with real-time monitoring</p>
+            {% if system_metrics %}
+                <div class="row mt-4">
+                    <div class="col-md-4">
+                        <div class="card bg-light">
+                            <div class="card-body text-center">
+                                <h3 class="text-primary">{{ system_metrics.total_facilities }}</h3>
+                                <small class="text-muted">Active Facilities</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card bg-light">
+                            <div class="card-body text-center">
+                                <h3 class="text-success">{{ system_metrics.available_spaces }}</h3>
+                                <small class="text-muted">Available Spaces</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card bg-light">
+                            <div class="card-body text-center">
+                                <h3 class="text-warning">{{ system_metrics.active_users }}</h3>
+                                <small class="text-muted">Active Users</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="row">
+            <div class="col-md-6 mb-4">
+                <div class="card h-100 border-primary">
+                    <div class="card-body text-center">
+                        <i class="fas fa-user-shield fa-3x text-primary mb-3"></i>
+                        <h5 class="card-title">Administrative Portal</h5>
+                        <p class="card-text">Comprehensive facility management and system oversight</p>
+                        <a href="{{ url_for('administrative_login_portal') }}" class="btn btn-primary">Access Admin Portal</a>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="col-md-6 mb-4">
+                <div class="card h-100 border-success">
+                    <div class="card-body text-center">
+                        <i class="fas fa-user fa-3x text-success mb-3"></i>
+                        <h5 class="card-title">User Authentication</h5>
+                        <p class="card-text">Secure access to parking reservation system</p>
+                        <a href="{{ url_for('user_authentication_portal') }}" class="btn btn-success me-2">Sign In</a>
+                        <a href="{{ url_for('user_registration_portal') }}" class="btn btn-outline-success">Register</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="row mt-5">
+            <div class="col-12">
+                <div class="card bg-light">
+                    <div class="card-body text-center">
+                        <h5>System Information</h5>
+                        <p class="mb-1"><strong>Version:</strong> {{ app_version or '2.1.0' }}</p>
+                        <p class="mb-0"><strong>Last Updated:</strong> {{ current_timestamp.strftime('%Y-%m-%d %H:%M') if current_timestamp else 'N/A' }}</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
