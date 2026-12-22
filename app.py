@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import sqlite3
 import uuid
 import hashlib
+import hmac
 import re
 from functools import wraps
 import logging
@@ -16,7 +17,6 @@ class ParkingSystemConfig:
         self.app_signature = self._generate_app_signature()
         self.session_duration = timedelta(hours=3)
         self.max_login_attempts = 5
-        self.security_salt = "PS_SECURE_2024_VPM"
         
     def _generate_app_signature(self):
         return hashlib.sha256(f"VehicleParkingMaster_{datetime.now().strftime('%Y%m%d')}".encode()).hexdigest()[:16]
@@ -25,12 +25,19 @@ class ParkingSystemConfig:
 parking_config = ParkingSystemConfig()
 app = Flask(__name__)
 app.config.update({
-    'SECRET_KEY': os.urandom(32),
+    # Without SECRET_KEY everyone is signed out when the app restarts
+    'SECRET_KEY': os.environ.get('SECRET_KEY') or os.urandom(32),
     'PERMANENT_SESSION_LIFETIME': parking_config.session_duration,
-    'SESSION_COOKIE_SECURE': True,
+    # Browsers drop secure cookies on plain http, so turn this on only behind HTTPS
+    'SESSION_COOKIE_SECURE': os.environ.get('HTTPS_ONLY') == '1',
     'SESSION_COOKIE_HTTPONLY': True,
     'SESSION_COOKIE_SAMESITE': 'Lax'
 })
+
+@app.template_filter('when')
+def format_timestamp(value):
+    """SQLite returns timestamps as text"""
+    return datetime.fromisoformat(str(value)).strftime('%d %b %Y, %H:%M') if value else 'N/A'
 
 # Custom logging setup
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - ParkingSystem - %(levelname)s - %(message)s')
@@ -46,12 +53,6 @@ except Exception as db_error:
 
 # Advanced Authentication & Authorization Decorators
 class SecurityManager:
-    @staticmethod
-    def hash_password_advanced(plain_password, username):
-        """Custom password hashing with username salt"""
-        combined_data = f"{plain_password}{username}{parking_config.security_salt}"
-        return hashlib.sha256(combined_data.encode()).hexdigest()
-    
     @staticmethod
     def validate_session_integrity(session_data):
         """Validate session data integrity"""
@@ -175,15 +176,14 @@ def administrative_login_portal():
             'password': request.form.get('password', '')
         }
         
-        # Enhanced admin credential validation
-        admin_accounts = {
-            'parking_administrator': 'AdminSecure2024!VPM',
-            'facility_manager': 'FacilityMgr@2024#PS',
-            'system_operator': 'SysOp$2024&VPM'
-        }
-        
-        if (provided_credentials['username'] in admin_accounts and 
-            admin_accounts[provided_credentials['username']] == provided_credentials['password']):
+        # The admin account comes from the environment, so no password is kept in the code
+        admin_username = os.environ.get('ADMIN_USERNAME', 'admin')
+        admin_password = os.environ.get('ADMIN_PASSWORD')
+
+        if not admin_password:
+            flash('The admin portal is off. Set ADMIN_PASSWORD and start the app again.', 'warning')
+        elif (provided_credentials['username'] == admin_username and
+              hmac.compare_digest(provided_credentials['password'].encode(), admin_password.encode())):
             
             # Create enhanced admin session
             session.permanent = True
@@ -356,12 +356,12 @@ def administrative_control_center():
         system_analytics = {
             'facility_metrics': {
                 'total_parking_facilities': connection.execute('SELECT COUNT(*) as count FROM parking_lots').fetchone()['count'],
-                'operational_facilities': connection.execute('SELECT COUNT(*) as count FROM parking_lots WHERE status = "operational"').fetchone().get('count', 0)
+                'operational_facilities': connection.execute('SELECT COUNT(*) as count FROM parking_lots WHERE status = "operational"').fetchone()['count']
             },
             'space_utilization': {
                 'total_parking_spaces': connection.execute('SELECT COUNT(*) as count FROM parking_spots').fetchone()['count'],
                 'currently_occupied': connection.execute('SELECT COUNT(*) as count FROM parking_spots WHERE status = "O"').fetchone()['count'],
-                'maintenance_spaces': connection.execute('SELECT COUNT(*) as count FROM parking_spots WHERE status = "M"').fetchone().get('count', 0)
+                'maintenance_spaces': connection.execute('SELECT COUNT(*) as count FROM parking_spots WHERE status = "M"').fetchone()['count']
             },
             'user_statistics': {
                 'registered_users': connection.execute('SELECT COUNT(*) as count FROM users').fetchone()['count'],
@@ -382,7 +382,7 @@ def administrative_control_center():
         # Recent activity analysis
         recent_system_activities = connection.execute('''
             SELECT r.*, u.username as user_identifier, pl.prime_location_name as facility_name, 
-                   ps.id as space_identifier, r.parking_timestamp as activity_time
+                   ps.space_identifier, r.parking_timestamp as activity_time
             FROM reservations r
             JOIN users u ON r.user_id = u.id
             JOIN parking_spots ps ON r.spot_id = ps.id
@@ -606,6 +606,9 @@ def parking_space_reservation():
     
     try:
         connection = get_db_connection()
+        if request.method == 'POST':
+            # Take the write lock first, so two people can't be given the same space
+            connection.execute('BEGIN IMMEDIATE')
         
         # Check for existing active reservation
         existing_reservation = connection.execute(
@@ -614,6 +617,7 @@ def parking_space_reservation():
         ).fetchone()
         
         if existing_reservation:
+            connection.close()
             flash('🚗 You already have an active parking session. Please end your current session before booking a new space.', 'info')
             return redirect(url_for('user_control_dashboard'))
         
@@ -731,8 +735,8 @@ def terminate_parking_session():
             connection.commit()
             connection.close()
             
-            system_logger.info(f"Parking session ended: User {user_id} - Cost: ${total_cost}")
-            flash(f'✅ Parking session ended successfully! Duration: {round(hours_parked, 2)} hours. Total cost: ${total_cost}', 'success')
+            system_logger.info(f"Parking session ended: User {user_id} - Cost: ₹{total_cost}")
+            flash(f'✅ Parking session ended successfully! Duration: {round(hours_parked, 2)} hours. Total cost: ₹{total_cost}', 'success')
         else:
             flash('ℹ️ No active parking session found to terminate.', 'info')
             connection.close()
@@ -768,7 +772,7 @@ def api_comprehensive_analytics():
                 'total_spaces': connection.execute('SELECT COUNT(*) as count FROM parking_spots').fetchone()['count'],
                 'occupied_spaces': connection.execute('SELECT COUNT(*) as count FROM parking_spots WHERE status = "O"').fetchone()['count'],
                 'available_spaces': connection.execute('SELECT COUNT(*) as count FROM parking_spots WHERE status = "A"').fetchone()['count'],
-                'maintenance_spaces': connection.execute('SELECT COUNT(*) as count FROM parking_spots WHERE status = "M"').fetchone().get('count', 0)
+                'maintenance_spaces': connection.execute('SELECT COUNT(*) as count FROM parking_spots WHERE status = "M"').fetchone()['count']
             },
             'user_metrics': {
                 'total_users': connection.execute('SELECT COUNT(*) as count FROM users').fetchone()['count'],
@@ -796,4 +800,4 @@ def api_comprehensive_analytics():
 
 if __name__ == '__main__':
     system_logger.info("🚀 Advanced Parking Management System starting...")
-    app.run(debug=True, host='127.0.0.1', port=5001, threaded=True)
+    app.run(debug=os.environ.get('FLASK_DEBUG') == '1', host='127.0.0.1', port=5001, threaded=True)

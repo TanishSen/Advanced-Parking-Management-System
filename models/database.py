@@ -1,7 +1,7 @@
+import os
 import sqlite3
-from datetime import datetime
 
-DATABASE = 'parking_app.db'
+DATABASE = os.environ.get('DATABASE', 'parking_app.db')
 
 def get_db_connection():
     conn = sqlite3.connect(DATABASE)
