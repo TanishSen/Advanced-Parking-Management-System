@@ -10,21 +10,25 @@
                 <h4><i class="fas fa-plus"></i> Book Parking Spot</h4>
             </div>
             <div class="card-body">
-                {% if lots %}
+                {% if facilities %}
                     <form method="POST">
                         <div class="mb-3">
-                            <label for="lot_id" class="form-label">Select Parking Lot</label>
-                            <select class="form-select" id="lot_id" name="lot_id" required>
+                            <label for="facility_selection" class="form-label">Select Parking Lot</label>
+                            <select class="form-select" id="facility_selection" name="facility_selection" required>
                                 <option value="">Choose a parking lot...</option>
-                                {% for lot in lots %}
+                                {% for lot in facilities %}
                                 <option value="{{ lot.id }}">
-                                    {{ lot.prime_location_name }} - ₹{{ lot.price }}/hour ({{ lot.available_spots }} spots available)
+                                    {{ lot.prime_location_name }} - ₹{{ lot.price }}/hour ({{ lot.available_count }} spots available)
                                 </option>
                                 {% endfor %}
                             </select>
                         </div>
+                        <div class="mb-3">
+                            <label for="vehicle_details" class="form-label">Vehicle number (optional)</label>
+                            <input type="text" class="form-control" id="vehicle_details" name="vehicle_details" maxlength="40">
+                        </div>
                         <div class="d-flex justify-content-between">
-                            <a href="{{ url_for('user_dashboard') }}" class="btn btn-secondary">Cancel</a>
+                            <a href="{{ url_for('user_control_dashboard') }}" class="btn btn-secondary">Cancel</a>
                             <button type="submit" class="btn btn-primary">Book Parking</button>
                         </div>
                     </form>
@@ -33,7 +37,7 @@
                         <i class="fas fa-exclamation-triangle fa-3x text-warning mb-3"></i>
                         <h4>No Available Parking Lots</h4>
                         <p class="text-muted">All parking lots are currently full. Please try again later.</p>
-                        <a href="{{ url_for('user_dashboard') }}" class="btn btn-primary">Back to Dashboard</a>
+                        <a href="{{ url_for('user_control_dashboard') }}" class="btn btn-primary">Back to Dashboard</a>
                     </div>
                 {% endif %}
             </div>

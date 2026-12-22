@@ -4,16 +4,17 @@
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h2><i class="fas fa-user"></i> Welcome, {{ session.username }}!</h2>
+    <h2><i class="fas fa-user"></i> Welcome, {{ session.username_display }}!</h2>
 </div>
 
-{% if current_reservation %}
+{% if active_session %}
 <div class="alert alert-info">
     <h5><i class="fas fa-car"></i> Current Parking</h5>
-    <p><strong>Location:</strong> {{ current_reservation.prime_location_name }}</p>
-    <p><strong>Spot Number:</strong> #{{ current_reservation.spot_number }}</p>
-    <p><strong>Parked Since:</strong> {{ current_reservation.parking_timestamp.strftime('%Y-%m-%d %H:%M') if current_reservation.parking_timestamp else 'N/A' }}</p>
-    <a href="{{ url_for('release_parking') }}" class="btn btn-warning">
+    <p><strong>Location:</strong> {{ active_session.prime_location_name }}</p>
+    <p><strong>Spot Number:</strong> {{ active_session.space_identifier }}</p>
+    <p><strong>Parked Since:</strong> {{ active_session.check_in_time | when }}</p>
+    <p><strong>Cost so far:</strong> ₹{{ estimated_cost }}</p>
+    <a href="{{ url_for('terminate_parking_session') }}" class="btn btn-warning">
         <i class="fas fa-sign-out-alt"></i> Release Parking
     </a>
 </div>
@@ -21,7 +22,7 @@
 <div class="alert alert-success">
     <h5><i class="fas fa-check-circle"></i> No Active Parking</h5>
     <p>You don't have any active parking reservations.</p>
-    <a href="{{ url_for('book_parking') }}" class="btn btn-primary">
+    <a href="{{ url_for('parking_space_reservation') }}" class="btn btn-primary">
         <i class="fas fa-plus"></i> Book Parking
     </a>
 </div>
@@ -32,7 +33,7 @@
         <h5><i class="fas fa-history"></i> Parking History</h5>
     </div>
     <div class="card-body">
-        {% if history %}
+        {% if parking_history %}
             <div class="table-responsive">
                 <table class="table table-striped">
                     <thead>
@@ -41,22 +42,24 @@
                             <th>Spot</th>
                             <th>Parked</th>
                             <th>Left</th>
+                            <th>Cost</th>
                             <th>Status</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {% for record in history %}
+                        {% for record in parking_history %}
                         <tr>
                             <td>{{ record.prime_location_name }}</td>
-                            <td>#{{ record.spot_number }}</td>
-                            <td>{{ record.parking_timestamp.strftime('%Y-%m-%d %H:%M') if record.parking_timestamp else 'N/A' }}</td>
+                            <td>{{ record.space_identifier }}</td>
+                            <td>{{ record.session_start | when }}</td>
                             <td>
                                 {% if record.leaving_timestamp %}
-                                    {{ record.leaving_timestamp.strftime('%Y-%m-%d %H:%M') }}
+                                    {{ record.session_end | when }}
                                 {% else %}
                                     <span class="badge bg-primary">Active</span>
                                 {% endif %}
                             </td>
+                            <td>{% if record.final_cost is not none %}₹{{ record.final_cost }}{% endif %}</td>
                             <td>
                                 {% if record.leaving_timestamp %}
                                     <span class="badge bg-success">Completed</span>
