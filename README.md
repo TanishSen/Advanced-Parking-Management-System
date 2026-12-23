@@ -35,8 +35,9 @@ Open http://127.0.0.1:5001. Sign in to the admin portal as `admin` with the pass
 | `ADMIN_PASSWORD` | Turns on the admin portal |
 | `ADMIN_USERNAME` | Admin name, `admin` if not set |
 | `SECRET_KEY` | Keeps people signed in when the app restarts |
-| `HTTPS_ONLY` | Set to `1` behind HTTPS, so cookies are never sent over plain HTTP |
 | `DATABASE` | Database file, `parking_app.db` if not set |
+
+To put it online, serve `app:app` with a WSGI server such as Gunicorn, behind HTTPS. Sign-in cookies are only sent over HTTPS there.
 
 ## Tests
 

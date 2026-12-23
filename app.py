@@ -28,8 +28,8 @@ app.config.update({
     # Without SECRET_KEY everyone is signed out when the app restarts
     'SECRET_KEY': os.environ.get('SECRET_KEY') or os.urandom(32),
     'PERMANENT_SESSION_LIFETIME': parking_config.session_duration,
-    # Browsers drop secure cookies on plain http, so turn this on only behind HTTPS
-    'SESSION_COOKIE_SECURE': os.environ.get('HTTPS_ONLY') == '1',
+    # Turned off below when this file is run directly, which is plain http
+    'SESSION_COOKIE_SECURE': True,
     'SESSION_COOKIE_HTTPONLY': True,
     'SESSION_COOKIE_SAMESITE': 'Lax'
 })
@@ -38,6 +38,11 @@ app.config.update({
 def format_timestamp(value):
     """SQLite returns timestamps as text"""
     return datetime.fromisoformat(str(value)).strftime('%d %b %Y, %H:%M') if value else 'N/A'
+
+def parking_cost(since, until, hourly_price):
+    """Hours parked and what they cost. The least you pay for is 15 minutes."""
+    hours = max((until - since).total_seconds() / 3600, 0.25)
+    return hours, round(hours * hourly_price, 2)
 
 # Custom logging setup
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - ParkingSystem - %(levelname)s - %(message)s')
@@ -64,6 +69,14 @@ class SecurityManager:
         """Generate unique session token"""
         return str(uuid.uuid4()) + parking_config.app_signature
 
+def admin_key():
+    """Changes with ADMIN_PASSWORD and is None without one, so an admin session only lasts as long as the password"""
+    password = os.environ.get('ADMIN_PASSWORD')
+    secret = app.config['SECRET_KEY']
+    if isinstance(secret, str):
+        secret = secret.encode()
+    return hmac.new(secret, password.encode(), 'sha256').hexdigest() if password else None
+
 def require_authentication(access_level=None):
     """Enhanced authentication decorator with role-based access"""
     def authentication_wrapper(route_function):
@@ -73,6 +86,12 @@ def require_authentication(access_level=None):
                 flash('🔐 Authentication required. Please sign in to continue.', 'warning')
                 return redirect(url_for('user_authentication_portal'))
             
+            # Changing the admin password, or turning the portal off, ends the sessions that are still open
+            if session['access_level'] == 'administrative' and (not admin_key() or session.get('admin_key') != admin_key()):
+                session.clear()
+                flash('Please sign in to the admin portal again.', 'warning')
+                return redirect(url_for('administrative_login_portal'))
+
             if access_level and session.get('access_level') != access_level:
                 flash('⛔ Access denied. Insufficient privileges for this operation.', 'danger')
                 system_logger.warning(f"Unauthorized access attempt by user {session.get('user_identity')}")
@@ -172,7 +191,7 @@ def administrative_login_portal():
     """Sophisticated admin authentication with enhanced security"""
     if request.method == 'POST':
         provided_credentials = {
-            'username': InputValidator.sanitize_input_data(request.form.get('username')),
+            'username': request.form.get('username', '').strip(),
             'password': request.form.get('password', '')
         }
         
@@ -190,6 +209,7 @@ def administrative_login_portal():
             session.update({
                 'user_identity': provided_credentials['username'],
                 'access_level': 'administrative',
+                'admin_key': admin_key(),
                 'session_token': SecurityManager.generate_session_token(),
                 'login_timestamp': datetime.now().isoformat(),
                 'user_type': 'system_administrator'
@@ -375,7 +395,7 @@ def administrative_control_center():
         
         system_analytics['performance_indicators'] = {
             'occupancy_rate': round((occupied_spaces / total_spaces * 100), 2) if total_spaces > 0 else 0,
-            'available_spaces': total_spaces - occupied_spaces,
+            'available_spaces': connection.execute('SELECT COUNT(*) as count FROM parking_spots WHERE status = "A"').fetchone()['count'],
             'system_efficiency': round(((total_spaces - occupied_spaces) / total_spaces * 100), 2) if total_spaces > 0 else 100
         }
         
@@ -548,9 +568,7 @@ def user_control_dashboard():
         # Calculate parking duration and cost if session is active
         if active_parking_session:
             check_in_time = datetime.fromisoformat(active_parking_session['check_in_time'])
-            current_duration = datetime.now() - check_in_time
-            hours_parked = current_duration.total_seconds() / 3600
-            estimated_cost = hours_parked * active_parking_session['price']
+            _, estimated_cost = parking_cost(check_in_time, datetime.now(), active_parking_session['price'])
         else:
             estimated_cost = 0
         
@@ -587,7 +605,7 @@ def user_control_dashboard():
         
         return render_template('user_dashboard.html',
                              active_session=active_parking_session,
-                             estimated_cost=round(estimated_cost, 2) if active_parking_session else 0,
+                             estimated_cost=estimated_cost,
                              parking_history=parking_history,
                              user_stats=user_statistics,
                              dashboard_timestamp=datetime.now())
@@ -603,9 +621,9 @@ def user_control_dashboard():
 def parking_space_reservation():
     """Advanced parking space booking with intelligent selection"""
     user_id = session['user_identity']
+    connection = get_db_connection()
     
     try:
-        connection = get_db_connection()
         if request.method == 'POST':
             # Take the write lock first, so two people can't be given the same space
             connection.execute('BEGIN IMMEDIATE')
@@ -617,12 +635,11 @@ def parking_space_reservation():
         ).fetchone()
         
         if existing_reservation:
-            connection.close()
             flash('🚗 You already have an active parking session. Please end your current session before booking a new space.', 'info')
             return redirect(url_for('user_control_dashboard'))
         
         if request.method == 'POST':
-            selected_facility_id = int(request.form.get('facility_selection', 0))
+            selected_facility_id = request.form.get('facility_selection', type=int)
             vehicle_information = InputValidator.sanitize_input_data(request.form.get('vehicle_details', ''))
             
             # Find optimal available space
@@ -662,9 +679,9 @@ def parking_space_reservation():
                 system_logger.info(f"Parking space reserved: User {user_id} - Space {available_space['space_identifier']}")
                 flash(f'🎯 Parking space successfully reserved at {available_space["prime_location_name"]}! Space: {available_space["space_identifier"]}', 'success')
                 
-                connection.close()
                 return redirect(url_for('user_control_dashboard'))
             else:
+                connection.rollback()  # nothing to save, so let others write again
                 flash('😔 No available spaces at the selected facility. Please try another location.', 'warning')
         
         # Get facilities with available spaces
@@ -679,8 +696,6 @@ def parking_space_reservation():
             ORDER BY pl.prime_location_name
         ''').fetchall()
         
-        connection.close()
-        
         return render_template('book_parking.html',
                              facilities=available_facilities,
                              booking_timestamp=datetime.now(),
@@ -690,16 +705,21 @@ def parking_space_reservation():
         system_logger.error(f"Booking system error: {booking_error}")
         flash('❌ Booking system temporarily unavailable. Please try again later.', 'danger')
         return redirect(url_for('user_control_dashboard'))
+    finally:
+        # Also undoes a half-made booking and gives the write lock back
+        connection.close()
 
-@app.route('/session/end-parking-session')
+@app.route('/session/end-parking-session', methods=['POST'])
 @require_authentication('standard_user')
 @track_user_activity("Ended parking session")
 def terminate_parking_session():
     """Enhanced parking session termination with cost calculation"""
     user_id = session['user_identity']
+    connection = get_db_connection()
     
     try:
-        connection = get_db_connection()
+        # Lock first, so pressing the button twice can't free a space someone else has taken since
+        connection.execute('BEGIN IMMEDIATE')
         
         # Find active reservation with facility details
         active_reservation = connection.execute('''
@@ -707,16 +727,14 @@ def terminate_parking_session():
             FROM reservations r
             JOIN parking_spots ps ON r.spot_id = ps.id
             JOIN parking_lots pl ON ps.lot_id = pl.id
-            WHERE r.user_id = ? AND r.leaving_timestamp IS NULL
-        ''', (user_id,)).fetchone()
+            WHERE r.user_id = ? AND r.id = ? AND r.leaving_timestamp IS NULL
+        ''', (user_id, request.form.get('reservation', type=int))).fetchone()
         
         if active_reservation:
             # Calculate parking cost
             check_in_time = datetime.fromisoformat(active_reservation['parking_timestamp'])
             check_out_time = datetime.now()
-            parking_duration = check_out_time - check_in_time
-            hours_parked = max(parking_duration.total_seconds() / 3600, 0.25)  # Minimum 15 minutes
-            total_cost = round(hours_parked * active_reservation['price'], 2)
+            hours_parked, total_cost = parking_cost(check_in_time, check_out_time, active_reservation['price'])
             
             # Update reservation
             connection.execute('''
@@ -733,17 +751,17 @@ def terminate_parking_session():
             ''', (check_out_time, active_reservation['space_id']))
             
             connection.commit()
-            connection.close()
             
             system_logger.info(f"Parking session ended: User {user_id} - Cost: ₹{total_cost}")
             flash(f'✅ Parking session ended successfully! Duration: {round(hours_parked, 2)} hours. Total cost: ₹{total_cost}', 'success')
         else:
             flash('ℹ️ No active parking session found to terminate.', 'info')
-            connection.close()
     
     except Exception as termination_error:
         system_logger.error(f"Session termination error: {termination_error}")
         flash('❌ Error ending parking session. Please contact support.', 'danger')
+    finally:
+        connection.close()
     
     return redirect(url_for('user_control_dashboard'))
 
@@ -760,7 +778,7 @@ def secure_logout():
 
 # Advanced API Endpoints
 @app.route('/api/v2/system-analytics')
-@require_authentication()
+@require_authentication('administrative')
 def api_comprehensive_analytics():
     """Advanced API for system analytics"""
     try:
@@ -800,4 +818,5 @@ def api_comprehensive_analytics():
 
 if __name__ == '__main__':
     system_logger.info("🚀 Advanced Parking Management System starting...")
+    app.config['SESSION_COOKIE_SECURE'] = False
     app.run(debug=os.environ.get('FLASK_DEBUG') == '1', host='127.0.0.1', port=5001, threaded=True)
