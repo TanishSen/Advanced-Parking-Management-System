@@ -15,6 +15,7 @@
     <p><strong>Parked Since:</strong> {{ active_session.check_in_time | when }}</p>
     <p><strong>Cost so far:</strong> ₹{{ estimated_cost }}</p>
     <form method="POST" action="{{ url_for('terminate_parking_session') }}">
+        <input type="hidden" name="reservation" value="{{ active_session.id }}">
         <button type="submit" class="btn btn-warning">
             <i class="fas fa-sign-out-alt"></i> Release Parking
         </button>

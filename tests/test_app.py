@@ -52,8 +52,14 @@ def book(client, lot="1"):
     return client.post("/booking/reserve-parking-space", data={"facility_selection": lot, "vehicle_details": "WB 01 1234"}, follow_redirects=True)
 
 
-def leave(client):
-    return client.post("/session/end-parking-session", follow_redirects=True)
+def parked(client):
+    """The parking session that the release button on the dashboard ends"""
+    found = re.search(r'name="reservation" value="(\d+)"', client.get("/dashboard/user-control-panel").text)
+    return found and found[1]
+
+
+def leave(client, reservation=None):
+    return client.post("/session/end-parking-session", data={"reservation": reservation or parked(client)}, follow_redirects=True)
 
 
 @pytest.mark.parametrize("path", ["/", "/auth/user-portal", "/registration/new-user-account", "/auth/administrative-portal"])
@@ -86,10 +92,22 @@ def test_leaving_twice_frees_one_space(app):
     add_lot(admin(app), 1)
     first, second = sign_up(app, "asha"), sign_up(app, "ravi")
     book(first)
+    old = parked(first)
     leave(first)
     assert "PS-001-001" in book(second).text
-    assert "No active parking session" in leave(first).text
+    assert "No active parking session" in leave(first, old).text
     assert "No available spaces" in book(first).text
+
+
+def test_an_old_tab_does_not_end_a_newer_session(app):
+    add_lot(admin(app), 1)
+    user = sign_up(app, "asha")
+    book(user)
+    old = parked(user)
+    leave(user)
+    book(user)
+    assert "No active parking session" in leave(user, old).text
+    assert parked(user) not in (None, old)
 
 
 @pytest.mark.parametrize("lot", ["", "abc", "99"])
@@ -138,8 +156,10 @@ def test_admin_portal_is_off_without_a_password(app, monkeypatch):
     assert "admin portal is off" in page.text
 
 
-def test_turning_the_portal_off_ends_admin_sessions(app, monkeypatch):
-    boss = admin(app)
-    monkeypatch.delenv("ADMIN_PASSWORD")
-    page = boss.get("/management/create-parking-facility", follow_redirects=True)
-    assert "admin portal is off" in page.text
+def test_changing_the_admin_password_ends_admin_sessions(app, monkeypatch):
+    for change in (lambda: monkeypatch.setenv("ADMIN_PASSWORD", "Another-1"), lambda: monkeypatch.delenv("ADMIN_PASSWORD")):
+        monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
+        boss = admin(app)
+        change()
+        page = boss.get("/management/create-parking-facility", follow_redirects=True)
+        assert "sign in to the admin portal again" in page.text

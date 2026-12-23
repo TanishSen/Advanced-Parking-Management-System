@@ -69,6 +69,14 @@ class SecurityManager:
         """Generate unique session token"""
         return str(uuid.uuid4()) + parking_config.app_signature
 
+def admin_key():
+    """Changes with ADMIN_PASSWORD and is None without one, so an admin session only lasts as long as the password"""
+    password = os.environ.get('ADMIN_PASSWORD')
+    secret = app.config['SECRET_KEY']
+    if isinstance(secret, str):
+        secret = secret.encode()
+    return hmac.new(secret, password.encode(), 'sha256').hexdigest() if password else None
+
 def require_authentication(access_level=None):
     """Enhanced authentication decorator with role-based access"""
     def authentication_wrapper(route_function):
@@ -78,11 +86,11 @@ def require_authentication(access_level=None):
                 flash('🔐 Authentication required. Please sign in to continue.', 'warning')
                 return redirect(url_for('user_authentication_portal'))
             
-            # Turning the admin portal off also ends the sessions that are still open
-            if session['access_level'] == 'administrative' and not os.environ.get('ADMIN_PASSWORD'):
+            # Changing the admin password, or turning the portal off, ends the sessions that are still open
+            if session['access_level'] == 'administrative' and (not admin_key() or session.get('admin_key') != admin_key()):
                 session.clear()
-                flash('The admin portal is off.', 'warning')
-                return redirect(url_for('application_homepage'))
+                flash('Please sign in to the admin portal again.', 'warning')
+                return redirect(url_for('administrative_login_portal'))
 
             if access_level and session.get('access_level') != access_level:
                 flash('⛔ Access denied. Insufficient privileges for this operation.', 'danger')
@@ -201,6 +209,7 @@ def administrative_login_portal():
             session.update({
                 'user_identity': provided_credentials['username'],
                 'access_level': 'administrative',
+                'admin_key': admin_key(),
                 'session_token': SecurityManager.generate_session_token(),
                 'login_timestamp': datetime.now().isoformat(),
                 'user_type': 'system_administrator'
@@ -672,6 +681,7 @@ def parking_space_reservation():
                 
                 return redirect(url_for('user_control_dashboard'))
             else:
+                connection.rollback()  # nothing to save, so let others write again
                 flash('😔 No available spaces at the selected facility. Please try another location.', 'warning')
         
         # Get facilities with available spaces
@@ -717,8 +727,8 @@ def terminate_parking_session():
             FROM reservations r
             JOIN parking_spots ps ON r.spot_id = ps.id
             JOIN parking_lots pl ON ps.lot_id = pl.id
-            WHERE r.user_id = ? AND r.leaving_timestamp IS NULL
-        ''', (user_id,)).fetchone()
+            WHERE r.user_id = ? AND r.id = ? AND r.leaving_timestamp IS NULL
+        ''', (user_id, request.form.get('reservation', type=int))).fetchone()
         
         if active_reservation:
             # Calculate parking cost
