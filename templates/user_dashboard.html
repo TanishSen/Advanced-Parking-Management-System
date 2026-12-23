@@ -14,9 +14,11 @@
     <p><strong>Spot Number:</strong> {{ active_session.space_identifier }}</p>
     <p><strong>Parked Since:</strong> {{ active_session.check_in_time | when }}</p>
     <p><strong>Cost so far:</strong> ₹{{ estimated_cost }}</p>
-    <a href="{{ url_for('terminate_parking_session') }}" class="btn btn-warning">
-        <i class="fas fa-sign-out-alt"></i> Release Parking
-    </a>
+    <form method="POST" action="{{ url_for('terminate_parking_session') }}">
+        <button type="submit" class="btn btn-warning">
+            <i class="fas fa-sign-out-alt"></i> Release Parking
+        </button>
+    </form>
 </div>
 {% else %}
 <div class="alert alert-success">
